@@ -119,24 +119,37 @@ python scripts/build_training_table.py --clean-dir dataset/testing_features --ou
 
 This writes the full-information `train.csv`, `val.csv`, and `test.csv` files to `dataset/testing_features/`. The files include the raw fields such as `tfs1`, `tfs2`, `tfs3`, `subf`, `pcpn`, `vsby`, and `feel`, alongside the cleaned `label` and derived time columns. The split years remain 2015-2022 for training, 2023-2024 for validation, and 2025 for testing.
 
-## Train the logistic-regression baseline
+## Train and evaluate a model
 
-Run the classifier using the generated split files:
+The reproducible training and evaluation harness is `scripts/feature_testing.py`. Its `core` configuration is the compact baseline: a `HistGradientBoostingClassifier` on `tmpf`, `dwpf`, `drct`, `sknt`, `gust`, `relh`, and `tfs0`. It trains on 2015-2022, selects on 2023-2024, and reports 2025 as held-out confirmation. See the feature sweep section below.
 
-```bash
-python scripts/model.py
-```
-
-The model uses the numeric sensor features `tmpf`, `dwpf`, `drct`, `sknt`, `gust`, `relh`, and `tfs0`. It imputes missing values, standardizes features, and uses class-balanced multinomial logistic regression. Outputs are written to `model_output/`: `metrics.json`, `test_predictions.csv`, and `logistic_regression.joblib`.
-
-For a bounded smoke test, use `--max-train-rows` and `--max-eval-rows`, for example:
+`scripts/first_baseline.py` is an older quick-score script. It fits a histogram gradient-boosted classifier to `dataset/clean/train.csv` and prints test accuracy, and it expects to be run from the `scripts/` directory because its paths are relative:
 
 ```bash
-python scripts/model.py --max-train-rows 10000 --max-eval-rows 3000 --output-dir /tmp/rwis-model-smoke
+cd scripts
+python first_baseline.py
 ```
+
+## Run the feature ablation sweep
+
+The feature sweep measures which raw and engineered features actually improve accuracy. It trains one model per feature set on the combined 2015-2022 training split, selects features on the 2023-2024 validation split, and reports the 2025 test split as held-out confirmation:
+
+```bash
+OMP_NUM_THREADS=8 /home/harry/anaconda3/envs/ds3010/bin/python scripts/feature_testing.py \
+  --data-dir dataset/testing_features
+```
+
+The sweep writes:
+
+- `scripts/feature_testing.md` - the human-readable protocol, coverage table, full results, and recommendation
+- `scripts/feature_results.csv` - one row per configuration, used as a resumable checkpoint
+- `scripts/feature_results_summary.json` - the winning feature set and its validation/test metrics
+- `scripts/feature_coverage.csv` - non-missing coverage for every feature in every split
+
+Results are checkpointed after every fit, so an interrupted run resumes automatically. The script replaces literal `-99` sentinel values with `NaN` for every numeric candidate column before training; `wrangle_data.py` does the same for future `--keep-all-columns` regenerations.
 
 ## Notes
 
 - We keep the original `tfs0_text` label alongside the coarse `label` column for traceability.
-- We intentionally do not use `tfs1`, `tfs2`, `tfs3`, `subf`, `feel`, or `vsby` in the baseline pipeline.
+- The baseline logistic-regression pipeline intentionally does not use `tfs1`, `tfs2`, `tfs3`, `subf`, `feel`, or `vsby`; the feature sweep in `scripts/feature_testing.md` tests whether adding them helps.
 - The current version is designed for the full-year task and is still intended to be expanded with realtime 2026 evaluation as the semester continues.

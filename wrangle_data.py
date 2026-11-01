@@ -83,7 +83,13 @@ def build_year_clean_dataset(
 
     df = df.drop_duplicates(subset=["station", "obtime"]).copy()
     df["obtime"] = pd.to_datetime(df["obtime"], utc=True)
-    df[NUMERIC_COLUMNS] = df[NUMERIC_COLUMNS].replace(-99, np.nan)
+
+    # Replace the -99 sentinel in every numeric column, not just the core
+    # modeling columns. When --keep-all-columns is used this also covers the
+    # extra sensors (tfs1-tfs3, subf, pcpn, vsby, feel, ...), which otherwise
+    # leak literal -99 values into feature-engineering datasets.
+    numeric_columns = df.select_dtypes(include=[np.number]).columns
+    df[numeric_columns] = df[numeric_columns].replace(-99, np.nan)
 
     df["tfs0_text"] = normalize_label_series(df["tfs0_text"])
     df = df[df["tfs0_text"].notna()].copy()

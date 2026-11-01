@@ -1,0 +1,28 @@
+feature,role,train_coverage_pct,val_coverage_pct,test_coverage_pct
+tmpf,core,94.35,98.65,99.03
+dwpf,core,93.29,98.91,99.67
+drct,core,99.46,98.93,99.6
+sknt,core,93.76,98.94,99.34
+gust,core,91.79,90.34,84.05
+relh,core,92.73,98.64,99.68
+tfs0,core,94.73,98.29,96.07
+tfs1,raw candidate,84.89,87.34,76.57
+tfs2,raw candidate,53.03,42.52,42.46
+tfs3,raw candidate,13.44,6.59,6.1
+subf,raw candidate,2.12,0.0,0.0
+pcpn,raw candidate,20.29,87.12,65.76
+vsby,raw candidate,44.63,0.01,15.93
+feel,raw candidate,92.0,98.64,98.87
+latitude,raw candidate,100.0,100.0,100.0
+longitude,raw candidate,100.0,100.0,100.0
+obtime_month,raw candidate,100.0,100.0,100.0
+obtime_hour,raw candidate,100.0,100.0,100.0
+obtime_minute,raw candidate,100.0,100.0,100.0
+dewpoint_depression,engineered,93.21,98.65,99.01
+freezing_flag,engineered,94.73,98.29,96.07
+hour_sin,engineered,100.0,100.0,100.0
+hour_cos,engineered,100.0,100.0,100.0
+month_sin,engineered,100.0,100.0,100.0
+month_cos,engineered,100.0,100.0,100.0
+doy_sin,engineered,100.0,100.0,100.0
+doy_cos,engineered,100.0,100.0,100.0
