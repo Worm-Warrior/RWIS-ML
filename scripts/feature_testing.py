@@ -1185,6 +1185,14 @@ def _write_markdown(ctx: dict) -> None:
                     "reasonable choice when a smaller feature set or stronger "
                     "Ice/Snow recall is preferred."
                 )
+                lines.append("")
+                lines.append(
+                    "The cross-model check in `scripts/model_comparison.md` "
+                    "recommends this 17-feature variant for deployment: it "
+                    "keeps the best Ice/Snow recall among the tied boosted-"
+                    "tree sets while staying within the validation noise "
+                    "threshold."
+                )
     lines.append("")
 
     lines.append("## Takeaways")
@@ -1226,6 +1234,11 @@ def _write_markdown(ctx: dict) -> None:
     lines.append(
         "- No hyperparameter tuning was performed. This sweep isolates "
         "feature effects under one fixed model."
+    )
+    lines.append(
+        "- These results use one fixed histogram gradient-boosting model. "
+        "`scripts/model_comparison.md` tests whether the ranking transfers to "
+        "other model families."
     )
     lines.append(
         "- Time features use UTC. A constant timezone offset only rotates "

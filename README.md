@@ -148,8 +148,19 @@ The sweep writes:
 
 Results are checkpointed after every fit, so an interrupted run resumes automatically. The script replaces literal `-99` sentinel values with `NaN` for every numeric candidate column before training; `wrangle_data.py` does the same for future `--keep-all-columns` regenerations.
 
+## Compare model families and feature sets
+
+Feature importance and the best subset can depend on the model. `scripts/model_comparison.py` trains the same feature sets on the full splits with histogram gradient boosting, extremely randomised trees, SGD logistic regression, and a small MLP, then builds model-specific top-k sets from permutation importance:
+
+```bash
+OMP_NUM_THREADS=8 /home/harry/anaconda3/envs/ds3010/bin/python scripts/model_comparison.py \
+  --data-dir dataset/testing_features
+```
+
+It writes `scripts/model_comparison.md`, `scripts/model_comparison_results.csv`, `scripts/model_importance.csv`, and `scripts/model_comparison_summary.json`. The report includes a cross-model consensus ranking, per-model winners, and a plan for building the one-hour-ahead forecasting dataset.
+
 ## Notes
 
 - We keep the original `tfs0_text` label alongside the coarse `label` column for traceability.
-- The baseline logistic-regression pipeline intentionally does not use `tfs1`, `tfs2`, `tfs3`, `subf`, `feel`, or `vsby`; the feature sweep in `scripts/feature_testing.md` tests whether adding them helps.
+- The compact core baseline intentionally does not use `tfs1`, `tfs2`, `tfs3`, `subf`, `feel`, or `vsby`; the feature sweeps in `scripts/feature_testing.md` and `scripts/model_comparison.md` test whether adding them helps.
 - The current version is designed for the full-year task and is still intended to be expanded with realtime 2026 evaluation as the semester continues.
