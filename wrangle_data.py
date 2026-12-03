@@ -134,6 +134,13 @@ def main() -> None:
         action="store_true",
         help="Keep every column from the raw files for feature engineering experiments.",
     )
+    parser.add_argument(
+        "--years",
+        nargs="*",
+        type=int,
+        default=None,
+        help="Only clean these calendar years (e.g. --years 2026). Default: all raw files found.",
+    )
     args = parser.parse_args()
 
     dataset_dir = args.dataset_dir
@@ -141,6 +148,12 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     raw_files = sorted(dataset_dir.glob("rwis_data_*.txt"))
+    if args.years:
+        wanted = set(args.years)
+        raw_files = [
+            path for path in raw_files
+            if int(path.stem.split("_")[-1]) in wanted
+        ]
     if not raw_files:
         raise FileNotFoundError(f"No raw RWIS files found in {dataset_dir!s}")
 

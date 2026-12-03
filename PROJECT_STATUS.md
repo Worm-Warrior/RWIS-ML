@@ -1,9 +1,31 @@
 # RWIS Road Condition Prediction — Project Status
 
-**Last updated:** 2026-11-30  
+**Last updated:** 2026-12-02  
 **Repository:** `/home/harry/Programming/RWIS-ML`  
-**Branch / commit:** `master` at `02a1602`  
-**Status:** Feature and model comparison work is complete and merged. Awaiting review before starting 2026 real-time evaluation and further optimization.
+**Branch / commit:** `master` (finalization work on top of `02a1602`)  
+**Status:** Finalized. Model tuned and frozen, external 2026 holdout evaluated, report and figures produced.
+
+---
+
+## Finalization update (2026-12-02)
+
+The project was finalized with a tuned model and an external 2026 test. See
+`reports/FINAL_RESULTS.md` for the full ledger, `report/RWIS_Report.tex` for the
+written report, and `reports/SLIDES.md` for the 8-minute deck.
+
+- **Tuned HGB (17 features):** learning rate 0.15, 500 iterations, 63 leaves,
+  min leaf 20, L2 1.0, no class weighting. Selected by validation macro-F1.
+- **2025 confirmation (trained 2015-2024):** accuracy 86.33%, macro-F1 80.22%,
+  Wet recall 71.9%, Ice/Snow recall 70.7%.
+- **2026 external holdout (frozen model):** accuracy 80.38%, macro-F1 73.47%,
+  Wet recall 62.2%, Ice/Snow recall 69.4%. Baselines: majority 68.7%, rule 65.2%.
+- **Main new finding:** extending the training window to 2015-2024 raises 2025
+  test accuracy from 81.0% to 85.7% (untuned), a drift effect; tuning adds ~0.6
+  points on top.
+- **New scripts:** `train_final_model.py`, `evaluate_holdout.py`, `tune_hgb.py`,
+  `tune_thresholds.py`, `make_figures.py`.
+- **Figures:** `reports/figures/` (10 charts). **2026 data:** downloaded and
+  cleaned into `dataset/testing_features_2026/` (gitignored).
 
 ---
 

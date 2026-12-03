@@ -1,44 +1,65 @@
 #!/usr/bin/env bash
 #
-# Downloads full-year IA_RWIS data from the Iowa Environmental Mesonet
-# for each year from 2025 down to 2015, waiting 5 minutes between
-# requests so we don't hammer the server.
+# Downloads IA_RWIS data from the Iowa Environmental Mesonet for a date range.
 #
-# Output files: rwis_data_2025.txt, rwis_data_2024.txt, ... rwis_data_2015.txt
+# The download is split into one request per calendar year so the output is
+# rwis_data_YYYY.txt, matching the per-year files used by wrangle_data.py.
+# Each request is clipped to the requested [START, END] window.
 #
 # Usage:
-#   ./download_rwis_data.sh [output_dir]
+#   ./download_rwis_data.sh <output_dir> <start_date> <end_date> [sleep_seconds]
 #
-# Run it in the background / in a screen or tmux session, since the
-# full run takes ~50 minutes (10 years * 5 min spacing, minus the
-# last wait).
+# Examples:
+#   ./download_rwis_data.sh dataset 2026-01-01 2026-12-01
+#   ./download_rwis_data.sh dataset 2015-01-01 2025-12-31 300
+#
+# Dates are YYYY-MM-DD in UTC. END should be the last complete UTC day.
 
 set -euo pipefail
 
-OUTDIR="${1:-.}"
+OUTDIR="${1:-dataset}"
+START="${2:-2026-01-01}"
+END="${3:-$(date -u +%Y-%m-%d)}"
+SLEEP_SECONDS="${4:-60}"
+
 mkdir -p "$OUTDIR"
 
 BASE_URL="https://mesonet.agron.iastate.edu/cgi-bin/request/rwis.py"
-START_YEAR=2017
-END_YEAR=2015
-SLEEP_SECONDS=300   # 5 minutes
 
-for (( year=START_YEAR; year>=END_YEAR; year-- )); do
+START_YEAR="${START%%-*}"
+END_YEAR="${END%%-*}"
+
+echo "Downloading IA_RWIS ${START} .. ${END} into ${OUTDIR}/"
+
+for (( year=START_YEAR; year<=END_YEAR; year++ )); do
     outfile="${OUTDIR}/rwis_data_${year}.txt"
 
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Downloading ${year} -> ${outfile}"
+    # Clip the request window to the requested range.
+    req_start="${START}"
+    req_end="${END}"
+    if (( year > START_YEAR )); then
+        req_start="${year}-01-01"
+    fi
+    if (( year < END_YEAR )); then
+        req_end="${year}-12-31"
+    fi
+
+    sy="${req_start%%-*}"; rest="${req_start#*-}"; sm="${rest%%-*}"; sd="${rest##*-}"
+    ey="${req_end%%-*}";   rest="${req_end#*-}";   em="${rest%%-*}";   ed="${rest##*-}"
+
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] ${year}: ${req_start} .. ${req_end} -> ${outfile}"
 
     curl -sS "${BASE_URL}" \
         --data-urlencode "network=IA_RWIS" \
         --data-urlencode "stations=_ALL" \
-        --data-urlencode "year1=${year}" \
-        --data-urlencode "month1=1" \
-        --data-urlencode "day1=1" \
+        --data-urlencode "year1=${sy}" \
+        --data-urlencode "month1=${sm}" \
+        --data-urlencode "day1=${sd}" \
         --data-urlencode "hour1=0" \
         --data-urlencode "minute1=0" \
-        --data-urlencode "year2=${year}" \
-        --data-urlencode "month2=12" \
-        --data-urlencode "day2=31" \
+        --data-urlencode "year2=${ey}" \
+        --data-urlencode "month2=${em}" \
+        --data-urlencode "day2=${ed}" \
         --data-urlencode "hour2=23" \
         --data-urlencode "minute2=0" \
         --data-urlencode "tz=Etc/UTC" \
@@ -53,8 +74,7 @@ for (( year=START_YEAR; year>=END_YEAR; year-- )); do
         echo "  -> WARNING: ${outfile} is empty!"
     fi
 
-    # Don't sleep after the final download
-    if (( year > END_YEAR )); then
+    if (( year < END_YEAR )); then
         echo "  Sleeping ${SLEEP_SECONDS}s before next request..."
         sleep "${SLEEP_SECONDS}"
     fi

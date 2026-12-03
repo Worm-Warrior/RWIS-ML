@@ -3,3 +3,8 @@ dataset/
 .direnv/
 AGENTS.md
 model_output/
+__pycache__/
+*.pyc
+*.aux
+*.log
+*.out
