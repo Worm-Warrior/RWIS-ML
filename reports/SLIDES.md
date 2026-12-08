@@ -103,15 +103,17 @@ This slides the operating point along a safety-versus-accuracy frontier."
 
 Bullets:
 - Frozen model scored once on newly downloaded 2026 data
-- [2026 accuracy / macro-F1 / Ice recall from `holdout_2026_metrics.json`]
+- 2026: 80.4% accuracy, 73.5% macro-F1, Ice/Snow recall 69.4%
+- Beats majority (68.7%) and simple rule (65.2%) baselines
 - Limitations: nowcast, single external year, location is a proxy, Wet still hard
 - Next: unseen stations, lag/rolling features for a real forecast
 
 **Figures:** `fig_year_compare.png` (2025 vs 2026). Optional second:
 `fig_2026_by_month.png`.
 
-**Say:** "The model held up on a brand-new year, with [X] accuracy. The remaining
-weaknesses are Wet recall and the fact that this is a nowcast, not a forecast."
+**Say:** "The model held up on a brand-new year, with 80.4% accuracy and Ice/Snow
+recall essentially unchanged. The remaining weaknesses are Wet recall and the fact
+that this is a nowcast, not a forecast."
 
 ---
 
@@ -133,3 +135,105 @@ weaknesses are Wet recall and the fact that this is a nowcast, not a forecast."
 - Don't read tables aloud; point at one number per figure.
 - Keep 2 minutes for Q&A; the top risks are "is it a forecast?" and
   "why is Wet still hard?" — answers are in `PRESENTATION_REPORT_GUIDE.md`.
+
+---
+
+# Speaker notes — experimental onward
+
+Short, speakable lines. Two numbers to anchor on: baseline **76.5% → final 80.4%**
+(2026) test accuracy, and **Ice/Snow recall ~69%**.
+
+## Feature optimization (~90 sec)
+
+- "We started from 7 features and ran 41 configurations in five stages:
+  add-one-in, groups, cumulative, backward elimination, trim."
+- "**Location was the single biggest gain** — longitude alone added +3.1 points
+  of validation accuracy, latitude +2.9."
+- "Season and time-of-day helped modestly. Most extra sensors were within noise."
+- "The surprise: **precipitation looks weak alone (+0.18) but removing it costs
+  ~1.7 points** — it's a context feature."
+- "We picked a **17-feature set**: baseline + location + cyclical time + `pcpn`."
+
+## Model comparison (~75 sec)
+
+- "We asked: does the best feature set depend on the model? So we ran
+  **4 model families × 7 feature sets + per-model top-k = 40 fits**."
+- "**HGB wins overall**: 80.8% test, 72.3% macro-F1."
+- "The **MLP is close and best at Ice/Snow** (68.4% recall) — it's the
+  safety-leaning option."
+- "Extra trees and logistic regression are clearly behind."
+- "Feature importance differs by model, so **don't assume one feature set fits
+  all**."
+
+## Tuning + tradeoff (~60 sec)
+
+- "We tuned HGB on **validation macro-F1**, not accuracy, because accuracy is
+  dominated by Dry."
+- "Tuning added about **+0.6 points** — real, but small."
+- "Reweighting the probabilities can raise **Ice/Snow recall from 71% to 77% for
+  only 0.3 points of accuracy** — that's the safety dial."
+
+## 2026 external test (~75 sec)
+
+- "We froze the model and scored **2026 once** — it never saw that year."
+- "Note: adding 2023–24 to training already lifted 2025 from 81% to ~86% —
+  that's **data drift**, not tuning."
+- "On 2026: **80.4% accuracy, 73.5% macro-F1** — well above the 68.7% majority
+  and 65.2% rule baselines."
+- "**Ice/Snow recall held steady (~69%), but Wet recall dropped** 72% → 62%."
+- "So the model holds up a year out, with the weak spot in Wet."
+
+## Conclusion (~45 sec)
+
+- "Feature choice and model choice were both validated on held-out years, never
+  on the test year."
+- "HGB with 17 features is our practical model."
+- "Next: unseen stations, and lag/rolling features for a true forecast."
+
+---
+
+# Likely questions — short answers
+
+**Is this a forecast?**
+No — it's a **nowcast**: predicts the condition *at* the observation using
+current sensors, including pavement temperature. A 1-hour forecast needs
+lag/rolling features.
+
+**Why HGB?**
+Handles **missing values natively**, captures nonlinear interactions, and was the
+most accurate of the four families.
+
+**Why not use all 27 features if validation was highest?**
+It scored **worse on test**, included `subf` with **0% 2026 coverage**, and cost
+more to train. The 17-feature set was within noise of the validation winner.
+
+**Why does location matter so much?**
+It's a **proxy for regional climate / station microclimate** — not causal. It's
+our biggest caveat; we haven't validated on unseen stations.
+
+**Why is Wet recall the weak class?**
+Wet sits **between Dry and Ice/Snow** and is a minority; accuracy alone hides it.
+Class weighting pushes recall up at a small accuracy cost.
+
+**Why did 2026 drop vs 2025?**
+**Drift** — 2026 is a truly unseen future year, with a gap year (2025) not in
+training. Log loss also rose (0.41 → 0.66).
+
+**How do you know it's not overfitting?**
+**Chronological split**, separate held-out years, and the test set was **never
+used** for feature or model selection.
+
+**Why report macro-F1 and balanced accuracy, not just accuracy?**
+Dry is ~68% of the data, so accuracy alone flatters the model. Macro-F1 exposes
+the minority classes.
+
+**How did you handle missing sensor values?**
+`-99` → `NaN`; HGB handles the rest. Rows are **only dropped when the label is
+missing**.
+
+**Did you tune on the test set?**
+No. Tuning used **2023–24 validation**; 2025 and 2026 were confirmation only.
+
+**What's next?**
+Station-held-out validation, **lag/rolling history** for a real forecast, and
+local/solar time.
