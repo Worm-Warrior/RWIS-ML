@@ -1,166 +1,203 @@
 # RWIS Road Condition Prediction
 
-This project predicts road surface condition using Iowa DOT RWIS sensor data from the Iowa Environmental Mesonet.
+Predict whether an Iowa road is **Dry**, **Wet**, or **Ice/Snow** from Iowa DOT
+RWIS weather and pavement-sensor data (Iowa Environmental Mesonet), and compare
+which features and model families actually help.
 
-## Project scope
+- **Data:** Iowa DOT RWIS via IEM, 2015–2025 (+ 2026 external test)
+- **Task:** 3-class nowcast (predicts the condition at the observation time)
+- **Split:** train 2015–2022 · validate 2023–2024 · test 2025 · external 2026
+- **Best model:** HistGradientBoostingClassifier, 17 features → **80.4% accuracy
+  on 2026**, well above the 68.7% majority-class baseline
 
-- Raw data lives in `dataset/`
-- We use the `tfs0` sensor as the main label/feature pair
-- We keep a three-class target:
-  - `Dry`
-  - `Wet`
-  - `Ice/Snow`
-- We split by time rather than randomly, so adjacent observations from the same station do not leak across train/validation/test sets
-- We continue to collect newer data during the semester to test on recent unseen observations
+---
 
-## Raw dataset
+## Requirements
 
-The raw files are downloaded as full-calendar-year text files in `dataset/`:
+- **Python 3.8+** with `numpy`, `pandas`, `scikit-learn`, `matplotlib`, `seaborn`
+  (see `requirements.txt`).
+- **RAM:** ~16 GB is enough to hold the full training split. No GPU required.
+- The heavy fits run faster with multiple threads; set `OMP_NUM_THREADS=8`.
 
-- `dataset/rwis_data_2015.txt`
-- `dataset/rwis_data_2016.txt`
-- ...
-- `dataset/rwis_data_2025.txt`
-
-The project uses the full-year window, not just Aug-Dec.
-
-## Canonical cleaning pipeline
-
-The main script is `wrangle_data.py`.
-
-It is the source of truth for the cleaning workflow and should be the script used to generate each cleaned yearly CSV. It does the following:
-
-1. Reads each annual raw RWIS file
-2. Restricts to the relevant columns only
-3. Removes duplicate station/time rows
-4. Parses `obtime` as UTC timestamps
-5. Replaces numeric `-99` sentinel values with `NaN`
-6. Normalizes label spelling variants such as `Chemical Wet` -> `Chemically Wet`
-7. Removes invalid labels such as `Other`, `Error`, `No Report`, and `-99`
-8. Maps the original condition labels into the three coarse classes:
-   - `Dry`
-   - `Wet`
-   - `Ice/Snow`
-9. Saves a cleaned per-year CSV in `dataset/clean/`
-10. Writes diagnostics such as yearly summaries and station-level "Other" rates
-
-## Output files
-
-The cleaned files are saved into the shared `dataset/clean/` directory, using this naming convention:
-
-- `dataset/clean/rwis_2015_clean.csv`
-- `dataset/clean/rwis_2016_clean.csv`
-- ...
-- `dataset/clean/rwis_2025_clean.csv`
-
-Other generated outputs include:
-
-- `dataset/clean/rwis_yearly_summary.csv`
-- `dataset/clean/rwis_yearly_class_counts.csv`
-- `dataset/clean/other_by_station.csv`
-
-## Run the cleaning pipeline
-
-From the project root:
+Environment options:
 
 ```bash
+# Option A: Nix (matches the dev environment used here)
+nix develop
+
+# Option B: pip
+pip install -r requirements.txt
+```
+
+All commands below are run **from the repository root**.
+
+---
+
+## Repository layout
+
+```
+wrangle_data.py            Clean raw yearly files into modeling-ready CSVs
+download_rwis_data.sh      Download a date range from IEM
+requirements.txt           Python dependencies
+
+scripts/
+  build_training_table.py  Combine cleaned years + build time-based splits
+  feature_testing.py       Feature-ablation sweep (resumable)
+  model_comparison.py      Cross-model comparison (resumable)
+  tune_hgb.py              Random-search tuning + full-data refit
+  train_final_model.py     Train and save the frozen model
+  evaluate_holdout.py      Score a frozen model on a held-out split
+  tune_thresholds.py       Class-prior / operating-point sweep
+  make_figures.py          Generate all presentation figures
+  first_baseline.py        Old quick-score script (reference only)
+
+reports/                   Figures, final results ledger, slide deck
+report/                    LaTeX write-up
+scripts/*.md               Full protocols and results
+PROJECT_STATUS.md          Project summary and history
+```
+
+> Note: `dataset/` and `model_output/` are **gitignored** — raw data (~11 GB)
+> and trained models are not committed. The steps below regenerate them.
+
+---
+
+## Quick start (full pipeline)
+
+### 1. Download the raw data
+
+```bash
+# IA_RWIS, one file per calendar year: dataset/rwis_data_YYYY.txt
+./download_rwis_data.sh dataset 2015-01-01 2025-12-31
+./download_rwis_data.sh dataset 2026-01-01 2026-12-01   # external test year
+```
+
+### 2. Clean the data
+
+```bash
+# Compact modeling columns -> dataset/clean/
 python wrangle_data.py
+
+# Full-information columns (keeps tfs1-tfs3, subf, pcpn, vsby, feel, ...)
+python wrangle_data.py --dataset-dir dataset \
+  --output-dir dataset/testing_features --keep-all-columns
+
+# 2026 only (for the external test)
+python wrangle_data.py --dataset-dir dataset \
+  --output-dir dataset/testing_features_2026 --keep-all-columns --years 2026
 ```
 
-Optional arguments:
+### 3. Build the time-based splits
 
 ```bash
-python wrangle_data.py --dataset-dir dataset --output-dir dataset/clean
+python scripts/build_training_table.py \
+  --clean-dir dataset/testing_features \
+  --out-dir dataset/testing_features --format csv
 ```
 
-## Columns kept for modeling
+This writes `train.csv` (2015–2022), `val.csv` (2023–2024), and `test.csv` (2025).
 
-The cleaned dataset keeps these columns:
-
-- `station`
-- `obtime`
-- `longitude`
-- `latitude`
-- `tmpf`
-- `dwpf`
-- `drct`
-- `sknt`
-- `gust`
-- `relh`
-- `tfs0`
-- `tfs0_text`
-- `label`
-- `obtime_year`
-- `obtime_month`
-- `obtime_day`
-- `obtime_hour`
-- `obtime_minute`
-
-These time columns are stored separately so the modeling window and feature engineering can be adjusted later without re-reading the raw files.
-
-## Build training data
-
-Using the `ds3010` Conda environment, materialize the combined and time-based CSV splits:
+### 4. Feature ablation sweep
 
 ```bash
-/home/harry/anaconda3/envs/ds3010/bin/python scripts/build_training_table.py --format csv
-```
-
-This writes `rwis_all.csv`, `train.csv`, `val.csv`, `test.csv`, and `build_manifest.json` into `dataset/clean/`. The default split is 2015-2022 for training, 2023-2024 for validation, and 2025 for testing.
-
-## Build full-information feature-engineering data
-
-To create equivalent time-based splits that retain every raw sensor and observation column, run:
-
-```bash
-python wrangle_data.py --dataset-dir dataset --output-dir dataset/testing_features --keep-all-columns
-python scripts/build_training_table.py --clean-dir dataset/testing_features --out-dir dataset/testing_features --format csv
-```
-
-This writes the full-information `train.csv`, `val.csv`, and `test.csv` files to `dataset/testing_features/`. The files include the raw fields such as `tfs1`, `tfs2`, `tfs3`, `subf`, `pcpn`, `vsby`, and `feel`, alongside the cleaned `label` and derived time columns. The split years remain 2015-2022 for training, 2023-2024 for validation, and 2025 for testing.
-
-## Train and evaluate a model
-
-The reproducible training and evaluation harness is `scripts/feature_testing.py`. Its `core` configuration is the compact baseline: a `HistGradientBoostingClassifier` on `tmpf`, `dwpf`, `drct`, `sknt`, `gust`, `relh`, and `tfs0`. It trains on 2015-2022, selects on 2023-2024, and reports 2025 as held-out confirmation. See the feature sweep section below.
-
-`scripts/first_baseline.py` is an older quick-score script. It fits a histogram gradient-boosted classifier to `dataset/clean/train.csv` and prints test accuracy, and it expects to be run from the `scripts/` directory because its paths are relative:
-
-```bash
-cd scripts
-python first_baseline.py
-```
-
-## Run the feature ablation sweep
-
-The feature sweep measures which raw and engineered features actually improve accuracy. It trains one model per feature set on the combined 2015-2022 training split, selects features on the 2023-2024 validation split, and reports the 2025 test split as held-out confirmation:
-
-```bash
-OMP_NUM_THREADS=8 /home/harry/anaconda3/envs/ds3010/bin/python scripts/feature_testing.py \
+OMP_NUM_THREADS=8 python scripts/feature_testing.py \
   --data-dir dataset/testing_features
 ```
 
-The sweep writes:
+Writes `scripts/feature_testing.md`, `scripts/feature_results.csv`,
+`scripts/feature_coverage.csv`, `scripts/feature_results_summary.json`.
 
-- `scripts/feature_testing.md` - the human-readable protocol, coverage table, full results, and recommendation
-- `scripts/feature_results.csv` - one row per configuration, used as a resumable checkpoint
-- `scripts/feature_results_summary.json` - the winning feature set and its validation/test metrics
-- `scripts/feature_coverage.csv` - non-missing coverage for every feature in every split
-
-Results are checkpointed after every fit, so an interrupted run resumes automatically. The script replaces literal `-99` sentinel values with `NaN` for every numeric candidate column before training; `wrangle_data.py` does the same for future `--keep-all-columns` regenerations.
-
-## Compare model families and feature sets
-
-Feature importance and the best subset can depend on the model. `scripts/model_comparison.py` trains the same feature sets on the full splits with histogram gradient boosting, extremely randomised trees, SGD logistic regression, and a small MLP, then builds model-specific top-k sets from permutation importance:
+### 5. Cross-model comparison
 
 ```bash
-OMP_NUM_THREADS=8 /home/harry/anaconda3/envs/ds3010/bin/python scripts/model_comparison.py \
+OMP_NUM_THREADS=8 python scripts/model_comparison.py \
   --data-dir dataset/testing_features
 ```
 
-It writes `scripts/model_comparison.md`, `scripts/model_comparison_results.csv`, `scripts/model_importance.csv`, and `scripts/model_comparison_summary.json`. The report includes a cross-model consensus ranking, per-model winners, and a plan for building the one-hour-ahead forecasting dataset.
+Writes `scripts/model_comparison.md`, `scripts/model_comparison_results.csv`,
+`scripts/model_importance.csv`, `scripts/model_comparison_summary.json`.
 
-## Notes
+### 6. Tune the model
 
-- We keep the original `tfs0_text` label alongside the coarse `label` column for traceability.
-- The compact core baseline intentionally does not use `tfs1`, `tfs2`, `tfs3`, `subf`, `feel`, or `vsby`; the feature sweeps in `scripts/feature_testing.md` and `scripts/model_comparison.md` test whether adding them helps.
-- The current version is designed for the full-year task and is still intended to be expanded with realtime 2026 evaluation as the semester continues.
+```bash
+# Random search on a subsample, then refit the top 3 on full data
+OMP_NUM_THREADS=8 python scripts/tune_hgb.py search \
+  --n-configs 20 --subsample 5000000 --feature-set hgb_simpler
+OMP_NUM_THREADS=8 python scripts/tune_hgb.py refit --top 3
+```
+
+Writes `scripts/hgb_tuning.csv` and `scripts/hgb_tuning_refit.csv`.
+
+### 7. Train, freeze, and evaluate the final model
+
+```bash
+# Train on 2015-2024 with the tuned config
+OMP_NUM_THREADS=8 python scripts/train_final_model.py --train-splits train val \
+  --learning-rate 0.15 --max-iter 500 --max-leaf-nodes 63 \
+  --min-samples-leaf 20 --l2-regularization 1.0 \
+  --out model_output/final_hgb.joblib
+
+# Score the held-out years
+python scripts/evaluate_holdout.py --model model_output/final_hgb.joblib \
+  --data dataset/testing_features/test.csv \
+  --out scripts/final_2025_metrics.json
+python scripts/evaluate_holdout.py --model model_output/final_hgb.joblib \
+  --data dataset/testing_features_2026/rwis_2026_clean.csv \
+  --out scripts/holdout_2026_metrics.json
+
+# Operating-point / tradeoff sweep
+python scripts/tune_thresholds.py --model model_output/final_hgb.joblib \
+  --split test --out scripts/threshold_frontier.csv
+```
+
+### 8. Generate the figures and the report
+
+```bash
+python scripts/make_figures.py          # -> reports/figures/*.png
+cd report && pdflatex RWIS_Report.tex && pdflatex RWIS_Report.tex
+```
+
+---
+
+## Outputs
+
+| Path | Contents |
+|---|---|
+| `scripts/feature_testing.md` | Full feature-ablation protocol and 41 results |
+| `scripts/model_comparison.md` | Four-family comparison, 40 fits, recommendation |
+| `scripts/*_metrics.json` | Held-out metrics (2025 and 2026), per class and per month |
+| `reports/figures/` | All presentation figures |
+| `reports/FINAL_RESULTS.md` | Results ledger (tuning, 2025, 2026, tradeoff) |
+| `reports/SLIDES.md` | 8-minute slide deck with speaker notes |
+| `report/RWIS_Report.pdf` | Written report |
+
+---
+
+## Headline results
+
+| Model | Features | Val acc | Test acc (2025) | Test macro-F1 | Ice/Snow recall |
+|---|---|---:|---:|---:|---:|
+| Core baseline | 7 | 80.90% | 76.50% | 66.11% | 65.66% |
+| Recommended | 17 | 86.60% | 81.02% | 72.49% | 65.17% |
+| Tuned (2015–2024) | 17 | — | 86.33% | 80.22% | 70.71% |
+| **Tuned, external 2026** | **17** | — | **80.38%** | **73.47%** | **69.42%** |
+
+Baselines on 2026: majority class 68.7%, simple physical rule 65.2%.
+
+---
+
+## Notes and caveats
+
+- **Time-based splits, not random** — neighboring observations from the same
+  station are highly correlated, so a random split would overstate accuracy.
+- **Nowcast, not a forecast** — the model uses current pavement temperature; a
+  one-hour forecast needs lag/rolling features.
+- **Missing values** — the `-99` sentinel is converted to `NaN`; histogram
+  gradient boosting handles `NaN` natively. Rows are only dropped when the
+  **label** is missing.
+- **Coverage shifts** — several sensors (`subf`, `vsby`, `tfs2`, `tfs3`) have
+  low or zero coverage in recent years, which is why they are excluded.
+- **2026 is partial** (Jan 1 – Dec 1) and never used for tuning.
+
+For the full methodology, see `PROJECT_STATUS.md`,
+`scripts/feature_testing.md`, and `scripts/model_comparison.md`.
