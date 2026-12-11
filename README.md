@@ -48,18 +48,30 @@ scripts/
   train_final_model.py     Train and save the frozen model
   evaluate_holdout.py      Score a frozen model on a held-out split
   tune_thresholds.py       Class-prior / operating-point sweep
-  make_figures.py          Generate all presentation figures
-
-reports/                   Figures, final results ledger, slide deck
-report/                    LaTeX write-up
-scripts/*.md               Full protocols and results
-PROJECT_STATUS.md          Project summary and history
+  make_figures.py          Generate figures from the result files
 ```
 
 > Note: `dataset/` (~31 GB) and `model_output/` are **included in this folder**
 > but **not tracked by git** (see `.gitignore`). The prepared splits and the
 > frozen model are already present, so training and evaluation run out of the
 > box; the download/clean steps below are only needed to regenerate from scratch.
+
+---
+
+## Approach
+
+- **Baseline:** 7 core features (`tmpf, dwpf, drct, sknt, gust, relh, tfs0`) with
+  `HistGradientBoostingClassifier`.
+- **Feature selection:** a 5-stage funnel — add one feature, stack the winners,
+  remove one at a time, then trim — selected **17 features** on validation accuracy.
+- **Models compared:** HGB, extra trees, SGD logistic regression, and an MLP.
+  Same rows and same feature sets; only preprocessing differs — HGB uses `NaN`
+  directly, the others use median imputation, and the linear/neural models also
+  standardize.
+- **Tuning:** random search over HGB hyperparameters, selected by validation
+  macro-F1, then refit on full data.
+- **Splits:** chronological — train 2015–2022, validate 2023–2024, test 2025,
+  external 2026. The test years are never used for selection.
 
 ---
 
@@ -160,26 +172,19 @@ python scripts/tune_thresholds.py --model model_output/final_hgb.joblib \
   --split test --out scripts/threshold_frontier.csv
 ```
 
-### 8. Generate the figures and the report
+### 8. (Optional) Generate figures
 
 ```bash
 python scripts/make_figures.py          # -> reports/figures/*.png
-cd report && pdflatex RWIS_Report.tex && pdflatex RWIS_Report.tex
 ```
 
 ---
 
 ## Outputs
 
-| Path | Contents |
-|---|---|
-| `scripts/feature_testing.md` | Full feature-ablation protocol and 41 results |
-| `scripts/model_comparison.md` | Four-family comparison, 40 fits, recommendation |
-| `scripts/*_metrics.json` | Held-out metrics (2025 and 2026), per class and per month |
-| `reports/figures/` | All presentation figures |
-| `reports/FINAL_RESULTS.md` | Results ledger (tuning, 2025, 2026, tradeoff) |
-| `reports/SLIDES.md` | 8-minute slide deck with speaker notes |
-| `report/RWIS_Report.pdf` | Written report |
+Each script writes its results where it runs from: result CSVs and JSONs under
+`scripts/`, figures under `reports/figures/` (created on first run), and the
+frozen model under `model_output/`.
 
 ---
 
@@ -209,5 +214,5 @@ Baselines on 2026: majority class 68.7%, simple physical rule 65.2%.
   low or zero coverage in recent years, which is why they are excluded.
 - **2026 is partial** (Jan 1 – Dec 1) and never used for tuning.
 
-For the full methodology, see `PROJECT_STATUS.md`,
-`scripts/feature_testing.md`, and `scripts/model_comparison.md`.
+For the exact experiment steps, see the scripts in `scripts/` — each file's
+top docstring explains what it does and how to run it.
