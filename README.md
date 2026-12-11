@@ -51,7 +51,7 @@ scripts/
   make_figures.py          Generate figures from the result files
 ```
 
-> Note: `dataset/` (~31 GB) and `model_output/` are **included in this folder**
+> Note: `dataset/` (~15 GB) and `model_output/` are **included in this folder**
 > but **not tracked by git** (see `.gitignore`). The prepared splits and the
 > frozen model are already present, so training and evaluation run out of the
 > box; the download/clean steps below are only needed to regenerate from scratch.
