@@ -49,7 +49,6 @@ scripts/
   evaluate_holdout.py      Score a frozen model on a held-out split
   tune_thresholds.py       Class-prior / operating-point sweep
   make_figures.py          Generate all presentation figures
-  first_baseline.py        Old quick-score script (reference only)
 
 reports/                   Figures, final results ledger, slide deck
 report/                    LaTeX write-up
