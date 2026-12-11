@@ -56,14 +56,25 @@ scripts/*.md               Full protocols and results
 PROJECT_STATUS.md          Project summary and history
 ```
 
-> Note: `dataset/` and `model_output/` are **gitignored** — raw data (~11 GB)
-> and trained models are not committed. The steps below regenerate them.
+> Note: `dataset/` (~31 GB) and `model_output/` are **included in this folder**
+> but **not tracked by git** (see `.gitignore`). The prepared splits and the
+> frozen model are already present, so training and evaluation run out of the
+> box; the download/clean steps below are only needed to regenerate from scratch.
 
 ---
 
-## Quick start (full pipeline)
+## Quick start
 
-### 1. Download the raw data
+> **The prepared datasets and the trained model are included in this folder**, so
+> the project runs out of the box. To reproduce the reported results, use
+> **Steps 7–8**; to score the included frozen model without retraining, run
+> `scripts/evaluate_holdout.py` against `dataset/testing_features/test.csv` and
+> `dataset/testing_features_2026/rwis_2026_clean.csv`.
+>
+> Steps 1–3 rebuild the datasets from the raw downloaded files and are
+> **optional** — the cleaned splits are already present.
+
+### 1. (Optional) Download the raw data
 
 ```bash
 # IA_RWIS, one file per calendar year: dataset/rwis_data_YYYY.txt
@@ -71,7 +82,7 @@ PROJECT_STATUS.md          Project summary and history
 ./download_rwis_data.sh dataset 2026-01-01 2026-12-01   # external test year
 ```
 
-### 2. Clean the data
+### 2. (Optional) Clean the data
 
 ```bash
 # Compact modeling columns -> dataset/clean/
@@ -86,7 +97,7 @@ python wrangle_data.py --dataset-dir dataset \
   --output-dir dataset/testing_features_2026 --keep-all-columns --years 2026
 ```
 
-### 3. Build the time-based splits
+### 3. (Optional) Build the time-based splits
 
 ```bash
 python scripts/build_training_table.py \
